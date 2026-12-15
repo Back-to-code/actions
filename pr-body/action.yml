@@ -1,7 +1,8 @@
 name: PR body
 description: >
-  Fail a pull request whose description has no filled ticket line, or more visible
-  words than the limit. Text inside <details> blocks, HTML comments, link targets
+  Fail a pull request whose description names an issue of this repository without
+  `Closes #n` (or `Refs #n` to leave it open), has no filled ticket line, or has more
+  visible words than the limit. Text inside <details> blocks, HTML comments, link targets
   and bare URLs does not count, so evidence and checklists belong in <details>.
   Run it as a step of a job inside `ci-passed`, triggered by pull_request with the
   types opened, edited, reopened and synchronize, so an edited description is checked.
@@ -43,6 +44,23 @@ runs:
             .replace(/<[^>]+>/g, '');
 
           const failures = [];
+
+          const repo = `${context.repo.owner}/${context.repo.repo}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const issue = `(?:(?:${repo})?#|https://github\\.com/${repo}/issues/)(\\d+)\\b`;
+          const prose = (pr.body ?? '')
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/^[ \t]*```[\s\S]*?^[ \t]*```/gm, '')
+            .replace(/`[^`\n]*`/g, '');
+          const named = [...prose.matchAll(new RegExp(`(?<![\\w./-])(?<!PR )(?<!pull request )${issue}`, 'gi'))].map(m => m[1]);
+          const linked = new Set(
+            [...prose.matchAll(new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\\b:?[ \\t]+${issue}`, 'gi'))].map(m => m[1]),
+          );
+          for (const number of new Set(named)) {
+            if (!linked.has(number)) {
+              failures.push(`Issue #${number} is named but not closed. Add "Closes #${number}", or "Refs #${number}" when the pull request leaves it open.`);
+            }
+          }
+
           if (!new RegExp(`^${escaped}:[ \\t]*\\S`, 'm').test(visible)) {
             failures.push(`Fill in the ${label}: line with the ticket, or "-" for work without one.`);
           }

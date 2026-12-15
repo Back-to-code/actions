@@ -182,7 +182,7 @@ reviews, which cannot change the verdict, so a skipped run never joins the group
 
 ### pr-body
 
-Fails a pull request whose description has no filled ticket line (`Kendo: BAL-12`, or `Kendo: -`
+Fails a pull request whose description names an issue of the repository (`#12`, `owner/repo#12` or its URL) without `Closes #12`, `Fixes #12` or `Refs #12`, has no filled ticket line (`Kendo: BAL-12`, or `Kendo: -`
 without a ticket) or more visible words than the limit. Text in `<details>` blocks, HTML comments,
 link targets and bare URLs does not count, so evidence and checklists go in `<details>`.
 
