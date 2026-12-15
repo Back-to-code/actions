@@ -180,6 +180,46 @@ Concurrency is set on the job, keyed per event, so a review run can never cancel
 `pull_request_target` run (its check would stay cancelled); `if:` skips COMMENTED
 reviews, which cannot change the verdict, so a skipped run never joins the group.
 
+### pr-body
+
+Fails a pull request whose description has no filled ticket line (`Kendo: BAL-12`, or `Kendo: -`
+without a ticket) or more visible words than the limit. Text in `<details>` blocks, HTML comments,
+link targets and bare URLs does not count, so evidence and checklists go in `<details>`.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+jobs:
+  pr-rules:
+    name: pr-rules
+    runs-on: self-hosted
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: Back-to-code/actions/pr-body@v2
+      - uses: Back-to-code/actions/pr-size@v2
+```
+
+List the job in `ci-passed`'s `needs`, so the one required check covers it.
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `ticket-label` | `Kendo` | Label of the ticket line |
+| `word-limit` | `120` | Most visible words |
+
+### pr-size
+
+Fails a pull request that changes more lines, added plus removed, than the limit, and lists the
+largest files. Lock files, snapshots and baselines do not count. Reads the changed files from the
+API, so it needs no checkout, only `pull-requests: read`.
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `limit` | `400` | Most changed lines |
+| `exclude` | lock files, snapshots, `phpstan-baseline.neon`, `eslint-suppressions.json` | One glob per line; replaces the default list |
+
 ---
 
 ## Runner fallback

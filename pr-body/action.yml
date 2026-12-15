@@ -1,0 +1,58 @@
+name: PR body
+description: >
+  Fail a pull request whose description has no filled ticket line, or more visible
+  words than the limit. Text inside <details> blocks, HTML comments, link targets
+  and bare URLs does not count, so evidence and checklists belong in <details>.
+  Run it as a step of a job inside `ci-passed`, triggered by pull_request with the
+  types opened, edited, reopened and synchronize, so an edited description is checked.
+
+inputs:
+  ticket-label:
+    description: >
+      Label of the line that names the ticket, such as `Kendo` for `Kendo: BAL-12`.
+      `-` fills it for work without a ticket.
+    default: Kendo
+  word-limit:
+    description: Most visible words the description may have.
+    default: '120'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+      env:
+        TICKET_LABEL: ${{ inputs.ticket-label }}
+        WORD_LIMIT: ${{ inputs.word-limit }}
+      with:
+        script: |
+          const pr = context.payload.pull_request;
+          if (!pr) {
+            core.setFailed('No pull_request in event payload — trigger this from pull_request.');
+            return;
+          }
+          const label = process.env.TICKET_LABEL;
+          const limit = Number(process.env.WORD_LIMIT);
+          const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+          const visible = (pr.body ?? '')
+            .replace(/\r\n/g, '\n')
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/^[ \t]*<details\b[\s\S]*?<\/details>/gim, '')
+            .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/https?:\/\/\S+/g, '')
+            .replace(/<[^>]+>/g, '');
+
+          const failures = [];
+          if (!new RegExp(`^${escaped}:[ \\t]*\\S`, 'm').test(visible)) {
+            failures.push(`Fill in the ${label}: line with the ticket, or "-" for work without one.`);
+          }
+          const words = (visible.match(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu) ?? []).length;
+          if (words > limit) {
+            failures.push(`PR body: ${words} visible words, limit is ${limit}. Move evidence and detail into a <details> block.`);
+          }
+
+          if (failures.length > 0) {
+            core.setFailed(failures.join('\n'));
+            return;
+          }
+          core.info(`PR body: ${words} visible words, limit is ${limit}.`);
