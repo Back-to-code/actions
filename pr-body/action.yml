@@ -1,21 +1,23 @@
 name: PR body
 description: >
   Fail a pull request whose description names an issue of this repository without
-  `Closes #n` (or `Refs #n` to leave it open), has no filled ticket line, or has more
-  visible words than the limit. Text inside <details> blocks, HTML comments, link targets
-  and bare URLs does not count, so evidence and checklists belong in <details>.
+  `Closes #n` (or `Refs #n` to leave it open), whose ticket line holds no clickable
+  Kendo link, no issue reference and no `-`, or that has more visible words than the
+  limit. Text inside <details> blocks, HTML comments, link targets and bare URLs does
+  not count, so full output and notes belong in <details>.
   Run it as a step of a job inside `ci-passed`, triggered by pull_request with the
   types opened, edited, reopened and synchronize, so an edited description is checked.
 
 inputs:
   ticket-label:
     description: >
-      Label of the line that names the ticket, such as `Kendo` for `Kendo: BAL-12`.
-      `-` fills it for work without a ticket.
-    default: Kendo
+      Label of the line that names the ticket. It holds a Kendo link such as
+      `[BAL-12](https://backtocode.kendo.dev/projects/balans/issues/BAL-12)`, an issue
+      reference such as `Closes #12`, or `-` for work without a ticket.
+    default: Ticket
   word-limit:
     description: Most visible words the description may have.
-    default: '120'
+    default: '200'
 
 runs:
   using: composite
@@ -61,12 +63,22 @@ runs:
             }
           }
 
-          if (!new RegExp(`^${escaped}:[ \\t]*\\S`, 'm').test(visible)) {
-            failures.push(`Fill in the ${label}: line with the ticket, or "-" for work without one.`);
+          const outside = (pr.body ?? '')
+            .replace(/\r\n/g, '\n')
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/^[ \t]*<details\b[\s\S]*?<\/details>/gim, '');
+          const ticket = outside.match(new RegExp(`^${escaped}:[ \\t]*(.*)$`, 'm'));
+          const value = ticket ? ticket[1].trim() : '';
+          const kendo = /https:\/\/[\w-]+\.kendo\.dev\/\S*\/issues\/[\w-]+/i;
+          const reference = /(?:^|[\s(])(?:[\w.-]+\/[\w.-]+)?#\d+\b|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+/i;
+          if (!ticket) {
+            failures.push(`Add a ${label}: line with a Kendo link, an issue reference such as "Closes #12", or "-" for work without a ticket.`);
+          } else if (value !== '-' && !kendo.test(value) && !reference.test(value)) {
+            failures.push(`The ${label}: line needs a clickable Kendo link such as [BAL-12](https://<tenant>.kendo.dev/projects/<project>/issues/BAL-12), an issue reference such as "Closes #12", or "-" for work without a ticket.`);
           }
           const words = (visible.match(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu) ?? []).length;
           if (words > limit) {
-            failures.push(`PR body: ${words} visible words, limit is ${limit}. Move evidence and detail into a <details> block.`);
+            failures.push(`PR body: ${words} visible words, limit is ${limit}. Keep the proof short and move full output and notes into a <details> block.`);
           }
 
           if (failures.length > 0) {

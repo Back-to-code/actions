@@ -182,9 +182,14 @@ reviews, which cannot change the verdict, so a skipped run never joins the group
 
 ### pr-body
 
-Fails a pull request whose description names an issue of the repository (`#12`, `owner/repo#12` or its URL) without `Closes #12`, `Fixes #12` or `Refs #12`, has no filled ticket line (`Kendo: BAL-12`, or `Kendo: -`
-without a ticket) or more visible words than the limit. Text in `<details>` blocks, HTML comments,
-link targets and bare URLs does not count, so evidence and checklists go in `<details>`.
+Fails a pull request whose description:
+
+- names an issue of the repository (`#12`, `owner/repo#12` or its URL) without `Closes #12`, `Fixes #12` or `Refs #12`;
+- has no ticket line holding a clickable Kendo link (`Ticket: [BAL-12](https://backtocode.kendo.dev/projects/balans/issues/BAL-12)`), an issue reference (`Ticket: Closes #12`) or `Ticket: -` for work without a ticket;
+- has more visible words than the limit, about a minute of reading.
+
+Text in `<details>` blocks, HTML comments, link targets and bare URLs does not count, so full output
+and notes go in `<details>`. The organisation's template in `Back-to-code/.github` passes once filled in.
 
 ```yaml
 on:
@@ -206,8 +211,8 @@ List the job in `ci-passed`'s `needs`, so the one required check covers it.
 
 | Input | Default | Description |
 |-------|---------|-------------|
-| `ticket-label` | `Kendo` | Label of the ticket line |
-| `word-limit` | `120` | Most visible words |
+| `ticket-label` | `Ticket` | Label of the ticket line |
+| `word-limit` | `200` | Most visible words |
 
 ### pr-size
 
