@@ -2,6 +2,7 @@ name: PR Checks
 
 on:
   pull_request:
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read
@@ -11,18 +12,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The `on`/`on-gitflow` rulesets require a check named exactly `ci-passed`.
-  # This repo has nothing to run yet, so the gate passes on its own.
-  #
-  # When you add real jobs, list them in `needs:` and add `if: always()` — a job
-  # that is skipped never reports, and a required check that never reports blocks
-  # the pull request forever. Keep the job here rather than in a reusable
-  # workflow: a called job reports as `<caller-job-id> / ci-passed`, which does
-  # not match the required context.
-  ci-passed:
-    name: ci-passed
+  pr-rules:
+    name: pr-rules
     runs-on: ubuntu-latest
     timeout-minutes: 5
-
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
-      - run: echo 'No checks configured for this repository.'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./pr-body
+
+  # Keep the job here rather than in a reusable workflow: a called job reports as
+  # `<caller-job-id> / ci-passed`, which does not match the required context.
+  ci-passed:
+    name: ci-passed
+    if: always()
+    needs: [pr-rules]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
