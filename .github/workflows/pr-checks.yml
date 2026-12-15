@@ -11,16 +11,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The `on`/`on-gitflow` rulesets require a check named exactly `CI Passed`.
+  # The `on`/`on-gitflow` rulesets require a check named exactly `ci-passed`.
   # This repo has nothing to run yet, so the gate passes on its own.
   #
   # When you add real jobs, list them in `needs:` and add `if: always()` — a job
   # that is skipped never reports, and a required check that never reports blocks
   # the pull request forever. Keep the job here rather than in a reusable
-  # workflow: a called job reports as `<caller-job-id> / CI Passed`, which does
+  # workflow: a called job reports as `<caller-job-id> / ci-passed`, which does
   # not match the required context.
   ci-passed:
-    name: CI Passed
+    name: ci-passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
