@@ -257,6 +257,33 @@ ruleset in `.github-internal` blocks moving or deleting a `vX.Y.Z` tag but not c
 
 The output `tag` holds the new `vX.Y.Z`, empty when nothing was released.
 
+
+### review-label (reusable workflow)
+
+Adds `Agent Review Requested` to a pull request once it is ready for review, so the review agent
+picks it up. A draft gets the label when it is marked ready. GitHub creates the label the first time
+if the repository does not have it yet.
+
+```yaml
+name: Review label
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+jobs:
+  label:
+    uses: Back-to-code/actions/.github/workflows/review-label.yml@v2
+    permissions:
+      pull-requests: write
+```
+
+`pull_request_target` lets the label land on pull requests from forks too; the workflow checks out
+no code, so it runs nothing from the pull request.
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `label` | `Agent Review Requested` | Label to add |
+| `runs-on` | `self-hosted` | Runner label |
+
 ---
 
 ## Runner fallback
