@@ -3,33 +3,10 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-
 jobs:
   release:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - id: tag
-        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7.0.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          default_bump: patch
-          tag_prefix: v
-
-      - name: Move major tag
-        if: steps.tag.outputs.new_tag
-        run: |
-          MAJOR=$(echo "${{ steps.tag.outputs.new_version }}" | cut -d. -f1)
-          git tag -f "v${MAJOR}" "$GITHUB_SHA"
-          git push origin "v${MAJOR}" --force
-      - name: GitHub Release
-        if: steps.tag.outputs.new_tag
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          tag_name: ${{ steps.tag.outputs.new_tag }}
-          body: ${{ steps.tag.outputs.changelog }}
+    uses: ./.github/workflows/tag-release.yml
+    permissions:
+      contents: write
+    with:
+      runs-on: ubuntu-latest
