@@ -225,6 +225,38 @@ API, so it needs no checkout, only `pull-requests: read`.
 | `limit` | `400` | Most changed lines |
 | `exclude` | lock files, snapshots, `phpstan-baseline.neon`, `eslint-suppressions.json` | One glob per line; replaces the default list |
 
+
+### tag-release (reusable workflow)
+
+Releases a repository on every push to `main`: it reads the conventional commit titles since the
+last tag, creates `vX.Y.Z`, moves the floating `vX` to the same commit and publishes a GitHub
+Release with the changelog. `feat:` bumps the minor, `feat!:` or a `BREAKING CHANGE` line the
+major, anything else the patch. Squash-merge, so the pull request title is the commit that counts.
+
+```yaml
+name: Release
+on:
+  push:
+    branches: [main]
+jobs:
+  release:
+    uses: Back-to-code/actions/.github/workflows/tag-release.yml@v2
+    permissions:
+      contents: write
+```
+
+A repository releases only when it adds this file. Where a `v*` tag deploys, adding it deploys
+every merge, so leave it out there. The tags are pushed with `GITHUB_TOKEN`, which starts no other
+workflow, so a deploy on tag push would not run from them anyway. The `protect-release-tags`
+ruleset in `.github-internal` blocks moving or deleting a `vX.Y.Z` tag but not creating one, and
+`vX` does not match it, so this workflow works under it.
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `runs-on` | `self-hosted` | Runner label |
+
+The output `tag` holds the new `vX.Y.Z`, empty when nothing was released.
+
 ---
 
 ## Runner fallback
