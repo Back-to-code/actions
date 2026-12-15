@@ -51,7 +51,7 @@ Postinstall scripts still run every invocation — the flags only affect network
 Installs Node.js, enables pnpm via corepack, runs `pnpm install --frozen-lockfile --prefer-offline` against the host-mounted pnpm store.
 
 ```yaml
-- uses: Back-to-code/actions/setup-pnpm@v2
+- uses: Back-to-code/actions/setup-pnpm@v3
 ```
 
 | Input | Default | Description |
@@ -186,7 +186,8 @@ Fails a pull request whose description:
 
 - names an issue of the repository (`#12`, `owner/repo#12` or its URL) without `Closes #12`, `Fixes #12` or `Refs #12`;
 - has no ticket line holding a clickable Kendo link (`Ticket: [BAL-12](https://backtocode.kendo.dev/projects/balans/issues/BAL-12)`), an issue reference (`Ticket: Closes #12`) or `Ticket: -` for work without a ticket;
-- has more visible words than the limit, about a minute of reading.
+- has more visible words than the limit, about a minute of reading;
+- lacks a heading of the organisation's template (`What and why`, `Proof`, `Choices`, `Risk`) outside `<details>`.
 
 Text in `<details>` blocks, HTML comments, link targets and bare URLs does not count, so full output
 and notes go in `<details>`. The organisation's template in `Back-to-code/.github` passes once filled in.
@@ -203,8 +204,8 @@ jobs:
     permissions:
       pull-requests: read
     steps:
-      - uses: Back-to-code/actions/pr-body@v2
-      - uses: Back-to-code/actions/pr-size@v2
+      - uses: Back-to-code/actions/pr-body@v3
+      - uses: Back-to-code/actions/pr-size@v3
 ```
 
 List the job in `ci-passed`'s `needs`, so the one required check covers it.
@@ -213,6 +214,7 @@ List the job in `ci-passed`'s `needs`, so the one required check covers it.
 |-------|---------|-------------|
 | `ticket-label` | `Ticket` | Label of the ticket line |
 | `word-limit` | `200` | Most visible words |
+| `headings` | the template's four | Required headings, one per line; empty turns the check off |
 
 ### pr-size
 
@@ -240,7 +242,7 @@ on:
     branches: [main]
 jobs:
   release:
-    uses: Back-to-code/actions/.github/workflows/tag-release.yml@v2
+    uses: Back-to-code/actions/.github/workflows/tag-release.yml@v3
     permissions:
       contents: write
 ```
@@ -271,7 +273,7 @@ on:
     types: [opened, reopened, ready_for_review]
 jobs:
   label:
-    uses: Back-to-code/actions/.github/workflows/review-label.yml@v2
+    uses: Back-to-code/actions/.github/workflows/review-label.yml@v3
     permissions:
       pull-requests: write
 ```
