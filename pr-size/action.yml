@@ -1,0 +1,79 @@
+name: PR size
+description: >
+  Fail a pull request that changes more lines, added plus removed, than the limit,
+  leaving out lock files, generated files and baselines. Lists the largest files
+  when it fails. Reads the changed files from the API, so it needs no checkout.
+  Run it as a step of a job inside `ci-passed`, with pull-requests: read.
+
+inputs:
+  limit:
+    description: Most changed lines, added plus removed, a pull request may have.
+    default: '400'
+  exclude:
+    description: >
+      Paths that do not count, one glob per line (`*` within a directory, `**` across
+      directories). Replaces the default list, so repeat the defaults you want to keep.
+    default: |
+      **/composer.lock
+      **/package-lock.json
+      **/pnpm-lock.yaml
+      **/yarn.lock
+      **/pubspec.lock
+      **/go.sum
+      **/__snapshots__/**
+      **/*.snap
+      **/phpstan-baseline.neon
+      **/eslint-suppressions.json
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+      env:
+        SIZE_LIMIT: ${{ inputs.limit }}
+        SIZE_EXCLUDE: ${{ inputs.exclude }}
+      with:
+        script: |
+          const pr = context.payload.pull_request;
+          if (!pr) {
+            core.setFailed('No pull_request in event payload — trigger this from pull_request.');
+            return;
+          }
+          const limit = Number(process.env.SIZE_LIMIT);
+          const toRegExp = glob =>
+            new RegExp(
+              '^' +
+                glob
+                  .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+                  .replace(/\*\*\//g, '\u0000')
+                  .replace(/\*\*/g, '\u0001')
+                  .replace(/\*/g, '[^/]*')
+                  .replace(/\?/g, '[^/]')
+                  .replace(/\u0000/g, '(?:.*/)?')
+                  .replace(/\u0001/g, '.*') +
+                '$',
+            );
+          const excluded = process.env.SIZE_EXCLUDE.split('\n')
+            .map(line => line.trim())
+            .filter(Boolean)
+            .map(toRegExp);
+
+          const files = await github.paginate(github.rest.pulls.listFiles, {
+            ...context.repo,
+            pull_number: pr.number,
+            per_page: 100,
+          });
+          const counted = files
+            .filter(file => !excluded.some(pattern => pattern.test(file.filename)))
+            .map(file => ({path: file.filename, lines: file.additions + file.deletions}))
+            .sort((left, right) => right.lines - left.lines);
+          const total = counted.reduce((sum, file) => sum + file.lines, 0);
+
+          if (total <= limit) {
+            core.info(`PR size: ${total} changed lines, limit is ${limit}.`);
+            return;
+          }
+          const largest = counted.slice(0, 10).map(file => `${String(file.lines).padStart(6)}  ${file.path}`);
+          core.setFailed(
+            [`PR size: ${total} changed lines, limit is ${limit}. Split this pull request.`, 'Largest files:', ...largest].join('\n'),
+          );

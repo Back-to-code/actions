@@ -180,6 +180,51 @@ Concurrency is set on the job, keyed per event, so a review run can never cancel
 `pull_request_target` run (its check would stay cancelled); `if:` skips COMMENTED
 reviews, which cannot change the verdict, so a skipped run never joins the group.
 
+### pr-body
+
+Fails a pull request whose description:
+
+- names an issue of the repository (`#12`, `owner/repo#12` or its URL) without `Closes #12`, `Fixes #12` or `Refs #12`;
+- has no ticket line holding a clickable Kendo link (`Ticket: [BAL-12](https://backtocode.kendo.dev/projects/balans/issues/BAL-12)`), an issue reference (`Ticket: Closes #12`) or `Ticket: -` for work without a ticket;
+- has more visible words than the limit, about a minute of reading.
+
+Text in `<details>` blocks, HTML comments, link targets and bare URLs does not count, so full output
+and notes go in `<details>`. The organisation's template in `Back-to-code/.github` passes once filled in.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+jobs:
+  pr-rules:
+    name: pr-rules
+    runs-on: self-hosted
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: Back-to-code/actions/pr-body@v2
+      - uses: Back-to-code/actions/pr-size@v2
+```
+
+List the job in `ci-passed`'s `needs`, so the one required check covers it.
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `ticket-label` | `Ticket` | Label of the ticket line |
+| `word-limit` | `200` | Most visible words |
+
+### pr-size
+
+Fails a pull request that changes more lines, added plus removed, than the limit, and lists the
+largest files. Lock files, snapshots and baselines do not count. Reads the changed files from the
+API, so it needs no checkout, only `pull-requests: read`.
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `limit` | `400` | Most changed lines |
+| `exclude` | lock files, snapshots, `phpstan-baseline.neon`, `eslint-suppressions.json` | One glob per line; replaces the default list |
+
 ---
 
 ## Runner fallback
