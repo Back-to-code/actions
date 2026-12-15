@@ -32,6 +32,10 @@ cases = [
     ('headings after an unclosed fence fail', f'Ticket: -\n{fence}\n{all_four}', default_headings, 'FAIL Missing headings'),
     ('headings after a closed fence still count', f'Ticket: -\n{fence}\ncode\n{fence}\n{all_four}', default_headings, 'OK'),
     ('headings inside <details> fail', f'Ticket: -\n<details>\n\n{all_four}</details>\n', default_headings, 'FAIL Missing headings'),
+    ('headings inside nested <details> fail', f'Ticket: -\n<details>\n<details></details>\n{all_four}</details>\n', default_headings, 'FAIL Missing headings'),
+    ('headings after nested <details> still count', f'Ticket: -\n<details>\n<details></details>\n</details>\n{all_four}', default_headings, 'OK'),
+    ('an inline mention of <details> hides nothing', f'Ticket: -\nNotes go in a <details> block.\n{all_four}', default_headings, 'OK'),
+    ('a Ticket line inside <details> does not count', f'<details>\nTicket: -\n</details>\n{all_four}', default_headings, 'FAIL Add a Ticket'),
     ('one missing heading is named', 'Ticket: -\n## What and why\n### proof\n## Choices\n', default_headings, 'FAIL Missing heading "## Risk".'),
     ('an empty headings input turns the check off', 'Ticket: -\nText.', '', 'OK'),
 ]
