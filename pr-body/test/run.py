@@ -31,6 +31,8 @@ cases = [
     ('headings inside a tilde fence fail', f'Ticket: -\n~~~md\n{all_four}~~~\n', default_headings, 'FAIL Missing headings'),
     ('headings after an unclosed fence fail', f'Ticket: -\n{fence}\n{all_four}', default_headings, 'FAIL Missing headings'),
     ('headings after a closed fence still count', f'Ticket: -\n{fence}\ncode\n{fence}\n{all_four}', default_headings, 'OK'),
+    ('a longer closing fence closes the block', f'Ticket: -\n{fence}\ncode\n{fence}`\n{all_four}', default_headings, 'OK'),
+    ('a tilde line does not close a backtick fence', f'Ticket: -\n{fence}\n~~~\n{all_four}', default_headings, 'FAIL Missing headings'),
     ('headings inside <details> fail', f'Ticket: -\n<details>\n\n{all_four}</details>\n', default_headings, 'FAIL Missing headings'),
     ('headings inside nested <details> fail', f'Ticket: -\n<details>\n<details></details>\n{all_four}</details>\n', default_headings, 'FAIL Missing headings'),
     ('headings after nested <details> still count', f'Ticket: -\n<details>\n<details></details>\n</details>\n{all_four}', default_headings, 'OK'),
