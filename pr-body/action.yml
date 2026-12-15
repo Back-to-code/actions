@@ -47,11 +47,14 @@ runs:
           const limit = Number(process.env.WORD_LIMIT);
           const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+          const fences = /^[ \t]{0,3}(`{3,}|~{3,})[\s\S]*?(?:^[ \t]{0,3}\1[ \t]*$|(?![\s\S]))/gm;
           const withoutDetails = text => {
+            const code = [...text.matchAll(fences)].map(m => [m.index, m.index + m[0].length]);
             let kept = '';
             let depth = 0;
             let from = 0;
             for (const tag of text.matchAll(/<(\/?)details\b[^>]*>/gi)) {
+              if (code.some(([start, end]) => tag.index >= start && tag.index < end)) continue;
               if (depth === 0) kept += text.slice(from, tag.index);
               const lineStart = /(?:^|\n)[ \t]*$/.test(text.slice(0, tag.index));
               if (tag[1]) depth = Math.max(0, depth - 1);
@@ -101,7 +104,7 @@ runs:
           }
           const headings = (process.env.HEADINGS ?? '').split('\n').map(h => h.trim()).filter(Boolean);
           const present = new Set(
-            [...outside.replace(/^[ \t]{0,3}(`{3,}|~{3,})[\s\S]*?(?:^[ \t]{0,3}\1[ \t]*$|(?![\s\S]))/gm, '').matchAll(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t#]*$/gm)].map(m => m[1].trim().toLowerCase()),
+            [...outside.replace(fences, '').matchAll(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t#]*$/gm)].map(m => m[1].trim().toLowerCase()),
           );
           const missing = headings.filter(h => !present.has(h.toLowerCase()));
           if (missing.length > 0) {

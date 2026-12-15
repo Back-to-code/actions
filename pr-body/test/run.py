@@ -36,6 +36,7 @@ cases = [
     ('headings after nested <details> still count', f'Ticket: -\n<details>\n<details></details>\n</details>\n{all_four}', default_headings, 'OK'),
     ('an inline mention of <details> hides nothing', f'Ticket: -\nNotes go in a <details> block.\n{all_four}', default_headings, 'OK'),
     ('a Ticket line inside <details> does not count', f'<details>\nTicket: -\n</details>\n{all_four}', default_headings, 'FAIL Add a Ticket'),
+    ('a <details> tag inside a code fence hides nothing', f'Ticket: -\n{fence}html\n<details>\n{fence}\n{all_four}', default_headings, 'OK'),
     ('one missing heading is named', 'Ticket: -\n## What and why\n### proof\n## Choices\n', default_headings, 'FAIL Missing heading "## Risk".'),
     ('an empty headings input turns the check off', 'Ticket: -\nText.', '', 'OK'),
 ]
