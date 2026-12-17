@@ -9,8 +9,9 @@ permissions:
 
 jobs:
   evaluate:
+    if: github.event_name != 'pull_request_review' || github.event.review.state != 'commented'
     concurrency:
-      group: crit-approved-${{ github.event.pull_request.number }}
+      group: crit-approved-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -20,6 +21,10 @@ jobs:
           script: |
             const pr = context.payload.pull_request;
             const {owner, repo} = context.repo;
+            const report = (state, description) => github.rest.repos.createCommitStatus({
+              owner, repo, sha: pr.head.sha, context: 'crit-approved', state, description,
+            });
+            await report('pending', 'Reading the reviews of crit-ai.');
             const reviews = await github.paginate(github.rest.pulls.listReviews, {
               owner, repo, pull_number: pr.number,
             });
@@ -33,8 +38,5 @@ jobs:
               : last?.state === 'APPROVED'
                 ? 'crit-ai approved an earlier commit.'
                 : 'Awaiting approval from crit-ai.';
-            await github.rest.repos.createCommitStatus({
-              owner, repo, sha: pr.head.sha, context: 'crit-approved',
-              state: approved ? 'success' : 'failure', description,
-            });
+            await report(approved ? 'success' : 'failure', description);
             core.info(description);
