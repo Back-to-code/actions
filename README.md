@@ -279,6 +279,9 @@ jobs:
 `pull_request_target` lets the label land on pull requests from forks too; the workflow checks out
 no code, so it runs nothing from the pull request.
 
+A public repository uses `pull_request` instead: GitHub blocks `pull_request_target` there by default, and the run ends in `startup_failure`.
+See `.github/workflows/request-review.yml` here.
+
 | Input | Default | Description |
 |-------|---------|-------------|
 | `label` | `Agent Review Requested` | Label to add |
