@@ -434,7 +434,7 @@ Of the jobs in this workflow, a ruleset requires **only** `ci-passed`:
 - Workflow-level `paths:` filters → skipped workflows → required checks "Pending" forever
 - Multiple gate jobs = more required checks to maintain
 
-The organisation's standard checks are the exception: `crit-approved`, `secrets`, `audit` and `security-scan` each have their own workflow without `paths:`, and `ci-passed` does not cover them. The classification rulesets in `Back-to-code/.github-internal` require them by name next to `ci-passed`; how many depends on the classification.
+The organisation's standard checks are the exception: `crit-approved`, `secrets` and `security-scan` each have their own workflow without `paths:`, and `ci-passed` does not cover them. The classification rulesets in `Back-to-code/.github-internal` require them by name next to `ci-passed`; how many depends on the classification. A dependency audit is an ordinary job in `ci-passed`, and only in a repository that has a lock file.
 
 Use job-level path filtering (`dorny/paths-filter`) inside one workflow + one gate job. Only split for genuinely different triggers (PR checks vs deploy vs scheduled).
 
