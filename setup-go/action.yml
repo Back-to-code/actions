@@ -24,7 +24,7 @@ runs:
 
     # local-cache restores with `tar -C ~/go/pkg`; a fresh pod has no ~/go until
     # go mod download creates it, so a cache hit fails without this.
-    - name: Create module cache dir
+    - name: create-module-cache-dir
       shell: bash
       run: mkdir -p ~/go/pkg/mod
 
@@ -41,7 +41,7 @@ runs:
 
     # Always: a tolerated restore reports a hit with an empty module dir, and
     # on a real hit this is a no-op.
-    - name: go mod download
+    - name: go-mod-download
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: go mod download

@@ -41,7 +41,7 @@ runs:
   using: composite
   steps:
     # ---------- self-hosted (ARC) ----------
-    - name: Select PHP ${{ inputs.php-version }}
+    - name: select-php
       if: runner.environment == 'self-hosted'
       shell: bash
       run: |
@@ -75,7 +75,7 @@ runs:
     # Conditions are negated (`!= 'self-hosted'`) rather than `== 'github-hosted'` so an
     # unrecognised runner.environment still lands on a working setup instead of silently
     # skipping both branches and failing later at `composer install`.
-    - name: Setup PHP ${{ inputs.php-version }}
+    - name: setup-php
       if: runner.environment != 'self-hosted'
       uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
       with:
@@ -87,13 +87,13 @@ runs:
     # Caches Composer's DOWNLOAD dir, never vendor/. That is the same thing the host-mounted
     # volume gives ARC, and it keeps this repo's caching rule intact: `composer install` still
     # runs every job, so a broken post-autoload-dump surfaces on the PR that introduces it.
-    - name: Resolve Composer cache dir
+    - name: resolve-composer-cache-dir
       if: runner.environment != 'self-hosted'
       id: composer-cache-dir
       shell: bash
       run: echo "dir=$(composer config --global cache-files-dir)" >> "$GITHUB_OUTPUT"
 
-    - name: Restore Composer download cache
+    - name: restore-composer-cache
       if: runner.environment != 'self-hosted'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       continue-on-error: true
@@ -103,7 +103,7 @@ runs:
         restore-keys: composer-dl-${{ inputs.php-version }}-
 
     # ---------- both ----------
-    - name: composer install
+    - name: composer-install
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:

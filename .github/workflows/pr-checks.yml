@@ -1,4 +1,4 @@
-name: PR Checks
+name: pr-checks
 
 on:
   pull_request:
@@ -13,7 +13,6 @@ concurrency:
 
 jobs:
   pr-rules:
-    name: pr-rules
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -24,7 +23,6 @@ jobs:
       - uses: ./pr-body
 
   test:
-    name: test
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -36,7 +34,6 @@ jobs:
   # Keep the job here rather than in a reusable workflow: a called job reports as
   # `<caller-job-id> / ci-passed`, which does not match the required context.
   ci-passed:
-    name: ci-passed
     if: always()
     needs: [pr-rules, test]
     runs-on: ubuntu-latest

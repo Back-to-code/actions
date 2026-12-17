@@ -1,4 +1,4 @@
-name: Review label
+name: review-label
 on:
   workflow_call:
     inputs:
@@ -16,7 +16,6 @@ permissions:
 
 jobs:
   label:
-    name: Add ${{ inputs.label }}
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 5
