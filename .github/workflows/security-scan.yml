@@ -1,0 +1,28 @@
+name: security-scan
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  security-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: semgrep-scan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40 \
+            sh -c 'git config --global --add safe.directory /src && semgrep scan --config p/default --baseline-commit "$0" --error --metrics off' "$BASE"
+          # ^ semgrep/semgrep:1.189.0

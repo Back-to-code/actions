@@ -1,0 +1,42 @@
+name: crit-approved
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  pull-requests: read
+  statuses: write
+
+jobs:
+  evaluate:
+    concurrency:
+      group: crit-approved-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const {owner, repo} = context.repo;
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner, repo, pull_number: pr.number,
+            });
+            const decisive = reviews.filter(
+              (r) => r.user?.login === 'crit-ai' && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state),
+            );
+            const last = decisive.at(-1);
+            const approved = last?.state === 'APPROVED' && last.commit_id === pr.head.sha;
+            const description = approved
+              ? 'crit-ai approved the latest commit.'
+              : last?.state === 'APPROVED'
+                ? 'crit-ai approved an earlier commit.'
+                : 'Awaiting approval from crit-ai.';
+            await github.rest.repos.createCommitStatus({
+              owner, repo, sha: pr.head.sha, context: 'crit-approved',
+              state: approved ? 'success' : 'failure', description,
+            });
+            core.info(description);
