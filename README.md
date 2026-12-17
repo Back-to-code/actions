@@ -279,6 +279,9 @@ jobs:
 `pull_request_target` lets the label land on pull requests from forks too; the workflow checks out
 no code, so it runs nothing from the pull request.
 
+A public repository uses `pull_request` instead: GitHub blocks `pull_request_target` there by default, and the run ends in `startup_failure`.
+See `.github/workflows/request-review.yml` here.
+
 | Input | Default | Description |
 |-------|---------|-------------|
 | `label` | `Agent Review Requested` | Label to add |
@@ -421,7 +424,7 @@ jobs:
         run: exit 1
 ```
 
-Branch protection: mark **only** `ci-passed` as required:
+Of the jobs in this workflow, a ruleset requires **only** `ci-passed`:
 - Skipped jobs (path filtering) → gate passes
 - Failed jobs → gate fails
 - Cancelled jobs → gate fails
@@ -430,6 +433,8 @@ Branch protection: mark **only** `ci-passed` as required:
 - No single gate watching all jobs
 - Workflow-level `paths:` filters → skipped workflows → required checks "Pending" forever
 - Multiple gate jobs = more required checks to maintain
+
+The organisation's standard checks are the exception: `crit-approved`, `secrets` and `security-scan` each have their own workflow without `paths:`, and `ci-passed` does not cover them. The classification rulesets in `Back-to-code/.github-internal` require them by name next to `ci-passed`; how many depends on the classification. A dependency audit is an ordinary job in `ci-passed`, and only in a repository that has a lock file.
 
 Use job-level path filtering (`dorny/paths-filter`) inside one workflow + one gate job. Only split for genuinely different triggers (PR checks vs deploy vs scheduled).
 
@@ -820,7 +825,7 @@ jobs:
 | `actions/cache` | Use our setup actions (local cache) |
 | `npm install` | `npm ci` (faster, deterministic) |
 | Workflow-level `paths:` filter | `dorny/paths-filter` at job level |
-| All jobs as required checks | Gate job pattern (only `ci-passed` required) |
+| All jobs as required checks | Gate job pattern (only `ci-passed` required, next to the standard checks) |
 | Missing health check on MySQL | Add `--health-start-period=30s` |
 | `composer update` in CI | `composer install` (reads lockfile) |
 | Default 90-day artifact retention | Set `retention-days: 3` or lower |

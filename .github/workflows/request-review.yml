@@ -1,0 +1,13 @@
+name: request-review
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+jobs:
+  label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/review-label.yml
+    permissions:
+      pull-requests: write
+    with:
+      runs-on: ubuntu-latest
