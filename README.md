@@ -147,7 +147,7 @@ Drive it from its own workflow — the trigger and permissions must live in the
 calling repo:
 
 ```yaml
-name: Codeowner Gate
+name: codeowner-gate
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
@@ -159,7 +159,6 @@ permissions:
   statuses: write
 jobs:
   codeowner-gate:
-    name: Evaluate codeowner gate
     if: github.event_name == 'pull_request_target' || github.event.review.state != 'commented'
     concurrency:
       group: codeowner-gate-${{ github.event.pull_request.number }}-${{ github.event_name }}
@@ -198,7 +197,6 @@ on:
     types: [opened, edited, reopened, synchronize]
 jobs:
   pr-rules:
-    name: pr-rules
     runs-on: self-hosted
     timeout-minutes: 5
     permissions:
@@ -236,7 +234,7 @@ Release with the changelog. `feat:` bumps the minor, `feat!:` or a `BREAKING CHA
 major, anything else the patch. Squash-merge, so the pull request title is the commit that counts.
 
 ```yaml
-name: Release
+name: release
 on:
   push:
     branches: [main]
@@ -267,7 +265,7 @@ picks it up. A draft gets the label when it is marked ready. GitHub creates the 
 if the repository does not have it yet.
 
 ```yaml
-name: Review label
+name: review-label
 on:
   pull_request_target:
     types: [opened, reopened, ready_for_review]
@@ -414,7 +412,6 @@ jobs:
   # ... all your conditional jobs ...
 
   ci-passed:
-    name: CI Passed
     if: always()
     needs: [lint, test, build]  # List ALL conditional jobs
     runs-on: self-hosted
@@ -424,7 +421,7 @@ jobs:
         run: exit 1
 ```
 
-Branch protection: mark **only** `CI Passed` as required:
+Branch protection: mark **only** `ci-passed` as required:
 - Skipped jobs (path filtering) → gate passes
 - Failed jobs → gate fails
 - Cancelled jobs → gate fails
@@ -513,6 +510,26 @@ updates:
       interval: weekly
 ```
 
+### Rule 10: Name workflows, jobs and steps in kebab-case
+
+Names are kebab-case, so a check name is the job id a ruleset requires, such as `ci-passed`:
+- A workflow's `name:` equals its file stem: `.github/workflows/pr-checks.yml` has `name: pr-checks`.
+- A job has no `name:`, so its check name is its id. The id names the job's purpose, not its tool: `lint`, not `eslint`.
+- A step that has a `name:` gets a short kebab-case imperative, such as `composer-install` or `move-major-tag`.
+
+```yaml
+name: pr-checks
+jobs:
+  lint:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: install-dependencies
+        run: npm ci
+      - run: npm run lint
+```
+
 > The workflow examples below use moving tags (`@v4`, `@v1`) for readability. **Real workflows must SHA-pin** per Rule 9.
 
 ---
@@ -520,7 +537,7 @@ updates:
 ## Complete workflow template
 
 ```yaml
-name: PR Checks
+name: pr-checks
 
 on:
   pull_request:
@@ -535,7 +552,6 @@ concurrency:
 jobs:
   # ── Detect what changed ────────────────────────────────────────
   changes:
-    name: Detect changes
     runs-on: self-hosted
     timeout-minutes: 5
     outputs:
@@ -555,7 +571,6 @@ jobs:
 
   # ── Frontend ───────────────────────────────────────────────────
   lint:
-    name: ESLint
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: self-hosted
@@ -566,7 +581,6 @@ jobs:
       - run: npm run lint
 
   typecheck:
-    name: Type check
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: self-hosted
@@ -577,7 +591,6 @@ jobs:
       - run: npx vue-tsc --noEmit
 
   test-frontend:
-    name: Frontend tests
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: self-hosted
@@ -588,7 +601,6 @@ jobs:
       - run: npm run test -- --coverage
 
   build:
-    name: Build
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: self-hosted
@@ -602,7 +614,6 @@ jobs:
 
   # ── Backend ────────────────────────────────────────────────────
   test-backend:
-    name: Backend tests
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: self-hosted
@@ -641,7 +652,6 @@ jobs:
           DB_PASSWORD: password
 
   php-style:
-    name: PHP style
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: self-hosted
@@ -653,7 +663,6 @@ jobs:
 
   # ── Gate ───────────────────────────────────────────────────────
   ci-passed:
-    name: CI Passed
     if: always()
     needs: [lint, typecheck, test-frontend, build, test-backend, php-style]
     runs-on: self-hosted
@@ -666,7 +675,7 @@ jobs:
 ## Go project template
 
 ```yaml
-name: PR Checks
+name: pr-checks
 
 on:
   pull_request:
@@ -680,7 +689,6 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint
     runs-on: self-hosted
     timeout-minutes: 10
     steps:
@@ -691,7 +699,6 @@ jobs:
           version: latest
 
   test:
-    name: Test
     runs-on: self-hosted
     timeout-minutes: 15
     steps:
@@ -700,7 +707,6 @@ jobs:
       - run: go test ./...
 
   build:
-    name: Build
     runs-on: self-hosted
     timeout-minutes: 10
     steps:
@@ -709,7 +715,6 @@ jobs:
       - run: go build ./...
 
   ci-passed:
-    name: CI Passed
     if: always()
     needs: [lint, test, build]
     runs-on: self-hosted
@@ -722,7 +727,7 @@ jobs:
 ## Dart project template
 
 ```yaml
-name: PR Checks
+name: pr-checks
 
 on:
   pull_request:
@@ -736,7 +741,6 @@ concurrency:
 
 jobs:
   analyze:
-    name: Analyze
     runs-on: self-hosted
     timeout-minutes: 10
     steps:
@@ -745,7 +749,6 @@ jobs:
       - run: dart analyze
 
   test:
-    name: Test
     runs-on: self-hosted
     timeout-minutes: 15
     steps:
@@ -754,7 +757,6 @@ jobs:
       - run: dart test
 
   ci-passed:
-    name: CI Passed
     if: always()
     needs: [analyze, test]
     runs-on: self-hosted
@@ -767,7 +769,7 @@ jobs:
 ## Flutter project template
 
 ```yaml
-name: PR Checks
+name: pr-checks
 
 on:
   pull_request:
@@ -781,7 +783,6 @@ concurrency:
 
 jobs:
   analyze:
-    name: Analyze
     runs-on: self-hosted
     timeout-minutes: 10
     steps:
@@ -790,7 +791,6 @@ jobs:
       - run: flutter analyze
 
   test:
-    name: Test
     runs-on: self-hosted
     timeout-minutes: 15
     steps:
@@ -799,7 +799,6 @@ jobs:
       - run: flutter test
 
   ci-passed:
-    name: CI Passed
     if: always()
     needs: [analyze, test]
     runs-on: self-hosted
@@ -821,7 +820,7 @@ jobs:
 | `actions/cache` | Use our setup actions (local cache) |
 | `npm install` | `npm ci` (faster, deterministic) |
 | Workflow-level `paths:` filter | `dorny/paths-filter` at job level |
-| All jobs as required checks | Gate job pattern (only `CI Passed` required) |
+| All jobs as required checks | Gate job pattern (only `ci-passed` required) |
 | Missing health check on MySQL | Add `--health-start-period=30s` |
 | `composer update` in CI | `composer install` (reads lockfile) |
 | Default 90-day artifact retention | Set `retention-days: 3` or lower |

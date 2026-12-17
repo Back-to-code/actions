@@ -38,7 +38,7 @@ runs:
     # when absent, pinned to match the repo's SHA-pinned supply-chain posture. With
     # no pnpm-version, `enable` installs the pnpm shim and the version resolves from
     # package.json "packageManager" on first use.
-    - name: Enable pnpm
+    - name: enable-pnpm
       shell: bash
       env:
         PNPM_VERSION: ${{ inputs.pnpm-version }}
@@ -55,7 +55,7 @@ runs:
     # it falls back to an ephemeral store on that mount. Point at the store root —
     # pnpm appends its own version dir.
     - if: runner.environment == 'self-hosted'
-      name: Point pnpm at the host store
+      name: point-pnpm-at-host-store
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: pnpm config set store-dir "$HOME/.local/share/pnpm/store" --location=global
@@ -86,7 +86,7 @@ runs:
     # --frozen-lockfile is the `npm ci` equivalent (fails on an out-of-date lockfile);
     # --prefer-offline skips registry metadata staleness checks when the store already
     # satisfies the lockfile — the pnpm analogue of setup-node's `npm ci --prefer-offline`.
-    - name: pnpm install
+    - name: pnpm-install
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: pnpm install --frozen-lockfile --prefer-offline
