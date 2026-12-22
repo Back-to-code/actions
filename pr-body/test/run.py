@@ -15,11 +15,11 @@ fence = '```'
 all_four = '## What and why\n## Proof\n## Choices\n## Risk\n'
 
 harness = """
-const [script, body, headings] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const [script, body, headings, login] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const out = [];
 const core = { setFailed: m => out.push('FAIL ' + m), info: m => out.push('OK ' + m) };
 Object.assign(process.env, { TICKET_LABEL: 'Ticket', WORD_LIMIT: '200', HEADINGS: headings });
-const context = { payload: { pull_request: { body } }, repo: { owner: 'Back-to-code', repo: 'x' } };
+const context = { payload: { pull_request: { body, user: { login } } }, repo: { owner: 'Back-to-code', repo: 'x' } };
 new Function('core', 'context', script)(core, context);
 process.stdout.write(out.join('\\n'));
 """
@@ -43,9 +43,21 @@ cases = [
     ('an empty headings input turns the check off', 'Ticket: -\nText.', '', 'OK'),
 ]
 
+bump = ('Bumps softprops/action-gh-release from 3.0.5 to 3.0.6.\n<details>\n<summary>Changelog</summary>\n'
+        '<li>Outputs (<a href="https://redirect.github.com/softprops/action-gh-release/issues/900">#900</a>).</li>\n'
+        '</details>\n')
+authors = [
+    ('a dependabot pull request passes', bump, 'dependabot[bot]', 'OK PR body: no rules for dependabot[bot]'),
+    ('a renovate pull request passes', bump, 'renovate[bot]', 'OK PR body: no rules for renovate[bot]'),
+    ('a person with the same body fails', bump, 'octocat', 'FAIL Issue #900 is named but not closed'),
+    ('another bot with the same body fails', bump, 'github-actions[bot]', 'FAIL Issue #900 is named but not closed'),
+]
+runs = [(name, body, headings, 'octocat', expected) for name, body, headings, expected in cases]
+runs += [(name, body, default_headings, login, expected) for name, body, login, expected in authors]
+
 failed = 0
-for name, body, headings, expected in cases:
-    result = subprocess.run(['node', '-e', harness], input=json.dumps([script, body, headings]),
+for name, body, headings, login, expected in runs:
+    result = subprocess.run(['node', '-e', harness], input=json.dumps([script, body, headings, login]),
                             capture_output=True, text=True, check=False)
     output = result.stdout or result.stderr
     ok = output.startswith(expected)
