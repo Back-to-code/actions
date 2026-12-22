@@ -191,6 +191,11 @@ Fails a pull request whose description:
 Text in `<details>` blocks, HTML comments, link targets and bare URLs does not count, so full output
 and notes go in `<details>`. The organisation's template in `Back-to-code/.github` passes once filled in.
 
+A pull request opened by a dependency bot, `dependabot[bot]` or `renovate[bot]`, passes without any
+rule: the bot writes its own description and cannot follow the template. The author of the pull
+request decides, not the actor of the run, so a person's pull request a bot pushed to is still
+checked. Every other bot follows the rules.
+
 ```yaml
 on:
   pull_request:

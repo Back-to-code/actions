@@ -5,6 +5,8 @@ description: >
   Kendo link, no issue reference and no `-`, or that has more visible words than the
   limit, or that lacks a heading of the organisation's template. Text inside <details> blocks, HTML comments, link targets and bare URLs does
   not count, so full output and notes belong in <details>.
+  A pull request opened by `dependabot[bot]` or `renovate[bot]` passes without any rule,
+  whoever triggered the run; every other author, other bots included, follows the rules.
   Run it as a step of a job inside `ci-passed`, triggered by pull_request with the
   types opened, edited, reopened and synchronize, so an edited description is checked.
 
@@ -41,6 +43,11 @@ runs:
           const pr = context.payload.pull_request;
           if (!pr) {
             core.setFailed('No pull_request in event payload — trigger this from pull_request.');
+            return;
+          }
+          const author = pr.user?.login ?? '';
+          if (['dependabot[bot]', 'renovate[bot]'].includes(author)) {
+            core.info(`PR body: no rules for ${author}, a dependency bot writes its own description.`);
             return;
           }
           const label = process.env.TICKET_LABEL;
