@@ -140,6 +140,8 @@ jobs:
 
       - uses: ./actions-under-test/setup-flutter
         with:
+          # The default `stable` is not a version number, which the pinned flutter-action needs.
+          flutter-version: '3.50.0'
           working-directory: ${{ steps.fixtures.outputs.dir }}/pub
 
   # Keep the job here rather than in a reusable workflow: a called job reports as

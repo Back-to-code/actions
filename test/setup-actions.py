@@ -543,6 +543,21 @@ def check_emptied_paths(scratch):
     for file in kept:
         check(file.exists(), f"{file.relative_to(scratch)} was removed")
 
+    # A path with a space, a glob with a space, a dotfile, and lines that match nothing.
+    gone = [home / "plain dir/result", home / "globs/my cache/result", home / "globs/.hidden"]
+    kept = [home / "plain/result", home / "dir/result", home / "globs/other/result"]
+    for file in [*gone, *kept]:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("x")
+    output = run_emptying("setup-go", "~/plain dir\n~/globs/my *\n~/globs/.hid*\n~/none *\n~/none", home)
+    check(not output, f"emptying paths that match nothing says {output!r}")
+    for file in gone:
+        check(not file.exists(), f"{file.relative_to(scratch)} is still there")
+    for file in kept:
+        check(file.exists(), f"{file.relative_to(scratch)} was removed")
+    run_emptying("setup-go", "~/globs/*", home)
+    check(not list((home / "globs/other").iterdir()), "a glob leaves a matched folder full")
+
 
 # ---------- against a broken cache server ----------
 

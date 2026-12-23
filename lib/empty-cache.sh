@@ -4,9 +4,25 @@
 # ends with success, like a plain miss, and leaves files that pass for complete.
 set -euo pipefail
 shopt -s nullglob dotglob
-IFS=
 
-while read -r pattern; do
+# Call with an empty IFS for this call only: $1 is unquoted to expand the glob, and a
+# space must not split the path.
+empty_matches() {
+  local path
+  for path in $1; do
+    if [ "$path" -ef / ] || [ "$path" -ef "$HOME" ]; then
+      echo "::warning::not emptying '$path', which is the root or the home folder"
+    elif [ -d "$path" ]; then
+      # Go makes its module folders read-only.
+      chmod -R u+w "$path" || true
+      find "$path/" -mindepth 1 -delete
+    else
+      rm -f -- "$path"
+    fi
+  done
+}
+
+while IFS= read -r pattern; do
   [ -n "$pattern" ] || continue
   # shellcheck disable=SC2088 # the tilde arrives as text and is expanded here
   case "$pattern" in '~/'*) pattern="$HOME/${pattern#??}" ;; esac
@@ -22,16 +38,5 @@ while read -r pattern; do
     continue
   fi
 
-  # Unquoted to expand the glob; with IFS empty a space does not split the path.
-  for path in $trimmed; do
-    if [ "$path" -ef / ] || [ "$path" -ef "$HOME" ]; then
-      echo "::warning::not emptying '$path', which is the root or the home folder"
-    elif [ -d "$path" ]; then
-      # Go makes its module folders read-only.
-      chmod -R u+w "$path" || true
-      find "$path/" -mindepth 1 -delete
-    else
-      rm -f -- "$path"
-    fi
-  done
+  IFS= empty_matches "$trimmed"
 done <<< "${CACHE_PATHS:-}"
