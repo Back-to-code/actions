@@ -1,7 +1,8 @@
 name: Setup Dart
 description: >
   Dart SDK + pub deps for self-hosted ARC runners.
-  Relies on host-mounted ~/.pub-cache download cache (provisioned by btc-runway).
+  On container runners: relies on the host-mounted ~/.pub-cache download cache (btc-runway).
+  With RUNWAY_CACHE_URL set: restores the pub cache via actions/cache.
   Runs dart pub get on every invocation — fast on warm download cache.
 
 inputs:
@@ -20,6 +21,42 @@ runs:
     - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
       with:
         sdk: ${{ inputs.sdk }}
+
+    - name: detect-vm-cache
+      id: vm
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../lib/vm-cache.sh"
+
+    - name: resolve-pub-cache-dir
+      if: steps.vm.outputs.enabled == 'true'
+      id: pub-cache-dir
+      shell: bash
+      run: echo "dir=${PUB_CACHE:-$HOME/.pub-cache}" >> "$GITHUB_OUTPUT"
+
+    - name: claim-pub-cache
+      if: steps.vm.outputs.enabled == 'true'
+      id: claim
+      shell: bash
+      env:
+        CACHE_ID: ${{ steps.pub-cache-dir.outputs.dir }}
+      run: bash "$GITHUB_ACTION_PATH/../lib/claim-cache.sh"
+
+    - name: restore-pub-cache
+      if: steps.vm.outputs.enabled == 'true' && steps.claim.outputs.restored != 'true'
+      id: pub-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: ${{ steps.pub-cache-dir.outputs.dir }}
+        key: pub-cache-${{ hashFiles(format('{0}/pubspec.lock', inputs.working-directory)) }}
+        restore-keys: pub-cache-
+
+    - name: empty-pub-cache
+      if: steps.vm.outputs.enabled == 'true' && steps.claim.outputs.restored != 'true' && steps.pub-cache.outputs.cache-hit == ''
+      shell: bash
+      env:
+        CACHE_PATHS: ${{ steps.pub-cache-dir.outputs.dir }}
+      run: bash "$GITHUB_ACTION_PATH/../lib/empty-cache.sh"
 
     - name: dart-pub-get
       shell: bash
