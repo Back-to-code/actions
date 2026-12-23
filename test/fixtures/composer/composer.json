@@ -1,0 +1,6 @@
+{
+    "name": "fixture/composer",
+    "require": {
+        "psr/log": "3.0.2"
+    }
+}
