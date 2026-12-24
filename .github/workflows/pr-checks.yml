@@ -31,11 +31,124 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 pr-body/test/run.py
 
+  setup-actions-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: read-cache-pin
+        id: pin
+        run: echo "sha=$(grep -ho 'actions/cache@[0-9a-f]*' setup-*/action.yml | head -n 1 | cut -d@ -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: actions/cache
+          ref: ${{ steps.pin.outputs.sha }}
+          path: actions-cache
+      - name: test-setup-actions
+        env:
+          ACTIONS_CACHE_DIR: actions-cache
+        run: python3 test/setup-actions.py
+
+  # Each setup action on a real runner, without RUNWAY_CACHE_URL and then twice with it.
+  # The address is made up: this runner points actions/cache at GitHub's cache itself.
+  setup-actions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      # In the order written: each leg reads what the one before saved.
+      max-parallel: 1
+      matrix:
+        leg: [without, first, second]
+    env:
+      RUNWAY_CACHE_URL: ${{ matrix.leg != 'without' && 'http://cache.invalid' || '' }}
+    steps:
+      # Not at the workspace root, so that nothing resolves as it would not for a caller.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: actions-under-test
+
+      # New lock files and directories per run, so that no other run's entry can pass for
+      # one of this run. Not per attempt: a re-run of a failed leg needs what the passed
+      # legs saved.
+      - name: copy-fixtures
+        id: fixtures
+        run: |
+          run="$GITHUB_RUN_ID"
+          cp -R actions-under-test/test/fixtures "run-$run"
+          cd "run-$run"
+          for lock in npm/package-lock.json composer/composer.lock; do
+            jq --arg run "$run" '. + {ciRun: $run}' "$lock" > unique
+            mv unique "$lock"
+          done
+          echo "# $run" >> pnpm/pnpm-lock.yaml
+          echo "# $run" >> pub/pubspec.lock
+          echo "example.invalid/run-$run v1.0.0 h1:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWG3hSuFU=" >> go/go.sum
+          echo "dir=run-$run" >> "$GITHUB_OUTPUT"
+
+      - uses: ./actions-under-test/setup-node
+        with:
+          working-directory: ${{ steps.fixtures.outputs.dir }}/npm
+
+      # The first leg's setup-node saved this entry with its built-in `cache: npm`.
+      - name: resolve-npm-cache-dir
+        if: matrix.leg == 'first'
+        id: npm
+        run: echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+      - name: look-up-npm-entry
+        if: matrix.leg == 'first'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.npm.outputs.dir }}
+          key: node-cache-${{ runner.os }}-x64-npm-${{ hashFiles(format('{0}/npm/package-lock.json', steps.fixtures.outputs.dir)) }}
+          lookup-only: true
+          fail-on-cache-miss: true
+
+      - uses: ./actions-under-test/setup-pnpm
+        with:
+          working-directory: ${{ steps.fixtures.outputs.dir }}/pnpm
+
+      - uses: ./actions-under-test/setup-php
+        with:
+          working-directory: ${{ steps.fixtures.outputs.dir }}/composer
+      - name: write-analysis-markers
+        if: matrix.leg == 'first'
+        run: |
+          mkdir -p ~/.cache/phpstan ~/.cache/rector
+          echo "$GITHUB_RUN_ID" > ~/.cache/phpstan/marker
+          echo "$GITHUB_RUN_ID" > ~/.cache/rector/marker
+      - name: check-analysis-markers
+        if: matrix.leg == 'second'
+        run: |
+          test "$(cat ~/.cache/phpstan/marker)" = "$GITHUB_RUN_ID"
+          test "$(cat ~/.cache/rector/marker)" = "$GITHUB_RUN_ID"
+
+      - uses: ./actions-under-test/setup-go
+        with:
+          working-directory: ${{ steps.fixtures.outputs.dir }}/go
+
+      - uses: ./actions-under-test/setup-dart
+        with:
+          working-directory: ${{ steps.fixtures.outputs.dir }}/pub
+
+      - uses: ./actions-under-test/setup-flutter
+        with:
+          # The default `stable` is not a version number, which the pinned flutter-action needs.
+          flutter-version: '3.50.0'
+          working-directory: ${{ steps.fixtures.outputs.dir }}/pub
+
   # Keep the job here rather than in a reusable workflow: a called job reports as
   # `<caller-job-id> / ci-passed`, which does not match the required context.
   ci-passed:
     if: always()
-    needs: [pr-rules, test]
+    needs: [pr-rules, test, setup-actions-test, setup-actions]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

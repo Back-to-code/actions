@@ -1,8 +1,8 @@
 name: Setup Go
 description: >
-  Go + cached module downloads for self-hosted ARC runners.
-  Disables built-in actions/setup-go cache (uses GitHub cloud).
-  Uses local filesystem cache instead — no network round-trip.
+  Go + cached module downloads.
+  Disables built-in actions/setup-go cache (it also holds the build cache).
+  Uses a local filesystem cache, or actions/cache with RUNWAY_CACHE_URL set.
 
 inputs:
   go-version:
@@ -28,7 +28,13 @@ runs:
       shell: bash
       run: mkdir -p ~/go/pkg/mod
 
-    - uses: j3hempsey-actions/local-cache@9071640a145da48dc69fee95edf9f61901c1f54b # v1.0.5
+    - name: detect-vm-cache
+      id: vm
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../lib/vm-cache.sh"
+
+    - if: steps.vm.outputs.enabled != 'true'
+      uses: j3hempsey-actions/local-cache@9071640a145da48dc69fee95edf9f61901c1f54b # v1.0.5
       id: cache
       with:
         path: ~/go/pkg/mod
@@ -38,6 +44,31 @@ runs:
         skip-failure: true
       env:
         CACHE_DIR: /home/runner/.cache
+
+    - name: claim-go-module-cache
+      if: steps.vm.outputs.enabled == 'true'
+      id: claim
+      shell: bash
+      env:
+        CACHE_ID: ~/go/pkg/mod
+      run: bash "$GITHUB_ACTION_PATH/../lib/claim-cache.sh"
+
+    - name: restore-go-module-cache
+      if: steps.vm.outputs.enabled == 'true' && steps.claim.outputs.restored != 'true'
+      id: module-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: ~/go/pkg/mod
+        key: go-mod-${{ hashFiles(format('{0}/go.sum', inputs.working-directory)) }}
+        restore-keys: go-mod-
+
+    - name: empty-go-module-cache
+      if: steps.vm.outputs.enabled == 'true' && steps.claim.outputs.restored != 'true' && steps.module-cache.outputs.cache-hit == ''
+      shell: bash
+      env:
+        CACHE_PATHS: ~/go/pkg/mod
+      run: bash "$GITHUB_ACTION_PATH/../lib/empty-cache.sh"
 
     # Always: a tolerated restore reports a hit with an empty module dir, and
     # on a real hit this is a no-op.

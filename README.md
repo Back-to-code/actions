@@ -1,19 +1,21 @@
 # Back-to-code Actions
 
-Reusable composite actions for self-hosted ARC runners. Tool install + dep setup that leans on **host-mounted download caches** — zero network round-trips to GitHub cloud cache.
+Reusable composite actions for self-hosted ARC runners. Tool install + dep setup that leans on **download caches**: folders mounted from the host on container runners, and `actions/cache` on runners that have their own cache server and on GitHub-hosted runners.
 
 ## Why custom actions?
 
-CI on self-hosted runners (ARC on k3s, dind mode):
+CI on self-hosted container runners (ARC on k3s, dind mode):
 - Persistent host-path volumes for tool-cache, npm, composer, general `.cache`
 - tmpfs working dir (RAM-backed, fast I/O)
 - Limited network bandwidth
 
-Standard `actions/cache` uploads/downloads to GitHub cloud. We skip entirely — package-manager download caches live on the runner node and persist across ephemeral pods. Install times: minutes → seconds.
+On these runners `actions/cache` would upload to and download from GitHub's cloud. We skip it entirely — package-manager download caches live on the runner node and persist across ephemeral pods. Install times: minutes → seconds.
+
+A VM runner has no folder from the host. A runner that has its own cache server sets `RUNWAY_CACHE_URL`, and there the same actions use `actions/cache` — see [Runners with a cache server](#runners-with-a-cache-server).
 
 ## Caching philosophy — download cache, not artifacts
 
-These actions **cache downloads, not build artifacts**. Every job runs a fresh `npm ci` / `composer install` / `pub get`, populated from the warm download cache on the host volume. We do **not** tar `node_modules` / `vendor` / `.dart_tool` and skip install on cache hit.
+These actions **cache downloads, not build artifacts**. Every job runs a fresh `npm ci` / `composer install` / `pub get`, populated from the warm download cache. We do **not** tar `node_modules` / `vendor` / `.dart_tool` and skip install on cache hit.
 
 Rationale (learned the hard way):
 - Postinstall scripts run every job → broken postinstalls surface on the PR that introduces them, not N PRs later when the cache finally misses.
@@ -26,7 +28,7 @@ Rationale (learned the hard way):
 
 ### setup-node
 
-Installs Node.js, runs `npm ci` against the host-mounted `~/.npm` download cache.
+Installs Node.js, runs `npm ci` against the `~/.npm` download cache.
 
 ```yaml
 - uses: Back-to-code/actions/setup-node@v1
@@ -37,7 +39,7 @@ Installs Node.js, runs `npm ci` against the host-mounted `~/.npm` download cache
 | `node-version` | `22.23.4` | Node.js version |
 | `working-directory` | `.` | Directory with `package-lock.json` |
 
-On a GitHub-hosted fallback runner the download cache comes from `actions/cache` instead of the host volume — see [Runner fallback](#runner-fallback). Note that an exact patch pin absent from that image's tool-cache costs a download on every job; a major-only value like `'22'` resolves to the preinstalled build and costs nothing.
+On a runner with a cache server and on a GitHub-hosted fallback runner the download cache comes from `actions/cache` instead of the host volume — see [Runners with a cache server](#runners-with-a-cache-server) and [Runner fallback](#runner-fallback). With a cache server it is restored [once per job](#runners-with-a-cache-server). Note that an exact patch pin absent from that image's tool-cache costs a download on every job; a major-only value like `'22'` resolves to the preinstalled build and costs nothing.
 
 `npm ci` runs every invocation with `--prefer-offline --no-audit --no-fund`:
 - `--prefer-offline` skips registry metadata lookups when the warm `~/.npm` cache satisfies the lockfile.
@@ -48,7 +50,7 @@ Postinstall scripts still run every invocation — the flags only affect network
 
 ### setup-pnpm
 
-Installs Node.js, enables pnpm via corepack, runs `pnpm install --frozen-lockfile --prefer-offline` against the host-mounted pnpm store.
+Installs Node.js, enables pnpm via corepack, runs `pnpm install --frozen-lockfile --prefer-offline` against the pnpm store.
 
 ```yaml
 - uses: Back-to-code/actions/setup-pnpm@v3
@@ -60,11 +62,11 @@ Installs Node.js, enables pnpm via corepack, runs `pnpm install --frozen-lockfil
 | `pnpm-version` | `''` | pnpm version, for repos without a `package.json` `"packageManager"` field. Ignored when that field is present — the project pin always wins |
 | `working-directory` | `.` | Directory with `package.json` + `pnpm-lock.yaml` |
 
-pnpm comes from **corepack** (bundled with Node <25; installed from npm on 25+), so its version is whatever `package.json` `"packageManager"` pins (e.g. `"pnpm@9.12.0"`); `pnpm-version` is the fallback for repos without that field — a project pin always wins over it. The content-addressable store is a **host-mounted volume on ARC** (btc-runway `pnpm-store`), set as `store-dir` explicitly because pnpm adopts its default store only when it can hard-link from the checkout, and `_work` is a separate mount — no cache action, exactly like `npm-cache` for setup-node: downloaded once, warm across ephemeral pods. On a GitHub-hosted fallback the store comes from `actions/cache` instead. `pnpm install --frozen-lockfile --prefer-offline` runs every invocation (the `npm ci --prefer-offline` equivalent — fails if the lockfile is out of date), fast on a warm store; install scripts always execute.
+pnpm comes from **corepack** (bundled with Node <25; installed from npm on 25+), so its version is whatever `package.json` `"packageManager"` pins (e.g. `"pnpm@9.12.0"`); `pnpm-version` is the fallback for repos without that field — a project pin always wins over it. The content-addressable store is a **host-mounted volume on container runners** (btc-runway `pnpm-store`), set as `store-dir` explicitly because pnpm adopts its default store only when it can hard-link from the checkout, and `_work` is a separate mount — no cache action, exactly like `npm-cache` for setup-node: downloaded once, warm across ephemeral pods. On a runner with a cache server and on a GitHub-hosted fallback the store comes from `actions/cache` instead. `pnpm install --frozen-lockfile --prefer-offline` runs every invocation (the `npm ci --prefer-offline` equivalent — fails if the lockfile is out of date), fast on a warm store; install scripts always execute.
 
 ### setup-php
 
-Switches PHP version, runs `composer install` against the host-mounted `~/.composer/cache` download cache.
+Switches PHP version, runs `composer install` against Composer's download cache (the host-mounted `~/.composer/cache` on container runners, `actions/cache` with a cache server and on GitHub-hosted). With a cache server it also restores [PHPStan and Rector results](#phpstan-and-rector-results).
 
 ```yaml
 - uses: Back-to-code/actions/setup-php@v1
@@ -99,11 +101,11 @@ Installs Go, caches module downloads locally.
 | `go-version` | `1.26` | Go version |
 | `working-directory` | `.` | Directory with `go.sum` |
 
-Disables built-in `actions/setup-go` cloud cache. Caches `~/go/pkg/mod` via `local-cache` (download cache of immutable module tarballs — safe to tar). Go build cache (`~/.cache/go-build`) persists via runner host-path volume mount. `go mod download` runs on miss.
+Disables built-in `actions/setup-go` cache. Caches `~/go/pkg/mod` (download cache of immutable module tarballs — safe to tar), via `local-cache`, or via `actions/cache` with a cache server. The Go build cache (`~/.cache/go-build`) persists via a host-path volume on container runners only; with a cache server it is not cached, so a job compiles from cold. `go mod download` runs every invocation.
 
 ### setup-dart
 
-Installs Dart SDK, runs `dart pub get` against the host-mounted `~/.pub-cache` download cache.
+Installs Dart SDK, runs `dart pub get` against the pub download cache: the host-mounted `~/.pub-cache` on container runners; with a cache server, `$PUB_CACHE` (or `~/.pub-cache`) through `actions/cache`.
 
 ```yaml
 - uses: Back-to-code/actions/setup-dart@v1
@@ -118,7 +120,7 @@ Installs Dart SDK, runs `dart pub get` against the host-mounted `~/.pub-cache` d
 
 ### setup-flutter
 
-Installs Flutter SDK, runs `flutter pub get` against the host-mounted `~/.pub-cache` download cache.
+Installs Flutter SDK, runs `flutter pub get` against the pub download cache: the host-mounted `~/.pub-cache` on container runners; with a cache server, `$PUB_CACHE` (or `~/.pub-cache`) through `actions/cache`.
 
 ```yaml
 - uses: Back-to-code/actions/setup-flutter@v1
@@ -294,6 +296,46 @@ See `.github/workflows/request-review.yml` here.
 
 ---
 
+## Runners with a cache server
+
+`RUNWAY_CACHE_URL` non-empty marks a runner that has its own cache server. Such a runner has no
+folder from the host. No workflow has to change: `setup-node`, `setup-pnpm`, `setup-php`,
+`setup-go`, `setup-dart` and `setup-flutter` restore and save their downloads through
+`actions/cache`. The runner points `actions/cache` at a server; the actions never build an address.
+The toolchain is still chosen by `runner.environment`.
+
+- **A cache failure means a download.** A missing or broken cache does not fail the job. After a
+  restore that found nothing or broke halfway, the action empties that cache folder before the
+  install step.
+- **Each cache folder is restored once per job.** A later setup step for the same folder, such as
+  a second project or `setup-flutter` after `setup-dart`, restores and empties nothing: it keeps
+  what the earlier ones installed and downloads only what is missing. The entry saved at the end
+  of the job takes its key from the first of those steps (its lock file, or for PHPStan and Rector
+  its PHP version, `working-directory` and job) and holds what all of them left in the folder.
+  Nothing is saved when that key already had an entry.
+- **There is no longest wait.** A cache server that hangs or sends far too slowly can hold a job
+  until its own `timeout-minutes`, so set one (Rule 3).
+- **`container:` jobs** do not see `RUNWAY_CACHE_URL`. They run the container-runner steps without
+  a mounted folder: they install correctly and download everything.
+- **Growth** is bounded by the size cap per organisation on the cache server, and by GitHub's own
+  eviction where GitHub's cache is used.
+
+### PHPStan and Rector results
+
+`setup-php` restores and saves these four paths:
+
+- `~/.cache/*phpstan*`
+- `~/.cache/*rector*`
+- `/tmp/phpstan`
+- `/tmp/rector_cached_files`
+
+A tool that keeps its results elsewhere still passes, but runs from cold: move its folder to one of
+these. Results inside the checkout (such as `storage/phpstan`) are not restored. Each run attempt
+saves a new entry and restores the newest earlier one of the same job, PHP version and
+`working-directory`. As with every `actions/cache` entry, a job that fails saves nothing.
+
+---
+
 ## Runner fallback
 
 `setup-node` and `setup-php` work on GitHub-hosted runners as well as ARC. This is **not** a
@@ -302,14 +344,14 @@ the recommendation. It exists so a repo can ride out an ARC outage without rewri
 
 Each action branches on `runner.environment`:
 
-| | ARC (`self-hosted`) | GitHub-hosted |
-|---|---|---|
-| PHP | `update-alternatives`, image-provided | `shivammathur/setup-php` prebuilt binaries (~3-5s) |
-| Node | image / tool-cache | image-preinstalled Node |
-| npm downloads | host-mounted `~/.npm` | `actions/cache` on `~/.npm` |
-| Composer downloads | host-mounted `~/.composer/cache` | `actions/cache` on Composer's `cache-files-dir` |
+| | Container runner (`self-hosted`) | Runner with a cache server (`self-hosted`) | GitHub-hosted |
+|---|---|---|---|
+| PHP | `update-alternatives`, image-provided | `update-alternatives`, image-provided | `shivammathur/setup-php` prebuilt binaries (~3-5s) |
+| Node | image / tool-cache | image / tool-cache | image-preinstalled Node |
+| npm downloads | host-mounted `~/.npm` | `actions/cache` on `~/.npm` | `actions/cache` on `~/.npm` |
+| Composer downloads | host-mounted `~/.composer/cache` | `actions/cache` on Composer's `cache-files-dir` | `actions/cache` on Composer's `cache-files-dir` |
 
-The caching philosophy is identical on both sides — **download cache, never a `node_modules` or
+The caching philosophy is identical everywhere — **download cache, never a `node_modules` or
 `vendor` tarball**. `npm ci` and `composer install` still run on every job, so postinstall breakage
 still surfaces on the PR that introduces it.
 
@@ -827,7 +869,7 @@ jobs:
 | `ubuntu-latest` for CI | `self-hosted` — cached deps, faster |
 | Missing `concurrency` block | Add w/ `cancel-in-progress: true` |
 | No `timeout-minutes` | Set on every job (~2x expected) |
-| `actions/cache` | Use our setup actions (local cache) |
+| `actions/cache` for dependencies | Use our setup actions (they pick the right cache) |
 | `npm install` | `npm ci` (faster, deterministic) |
 | Workflow-level `paths:` filter | `dorny/paths-filter` at job level |
 | All jobs as required checks | Gate job pattern (only `ci-passed` required, next to the standard checks) |
@@ -837,6 +879,9 @@ jobs:
 | Moving-tag pin (`@v4`) | SHA-pin + `# v4` comment (Rule 9) |
 
 ## Cache architecture
+
+Container runners mount folders from the host (below). Runners with a cache server and
+GitHub-hosted runners have none, and use `actions/cache`.
 
 ```
 Host node (/opt/runner-cache/)
@@ -848,7 +893,7 @@ Host node (/opt/runner-cache/)
 └── docker/            → /var/lib/docker         (Docker layer cache for service containers)
 ```
 
-Single-layer strategy: package-manager **download caches** live on host volumes. Every job installs fresh against a warm download cache.
+Single-layer strategy: on container runners, package-manager **download caches** live on host volumes. Every job installs fresh against a warm download cache.
 
 | Tool | Cache path | Mounted via |
 |------|-----------|-------------|
@@ -858,4 +903,4 @@ Single-layer strategy: package-manager **download caches** live on host volumes.
 | go | `~/go/pkg/mod` | via `local-cache` action (download cache — immutable hashed tarballs) |
 | puppeteer | `~/.cache/puppeteer` | `.cache` volume (usually unused — set `PUPPETEER_EXECUTABLE_PATH` to system chrome) |
 
-All persist across ephemeral runner pods via host-path volumes. Artifact directories (`node_modules`, `vendor`, `.dart_tool`) are never cached — they're reconstructed every job.
+On container runners all persist across ephemeral runner pods via host-path volumes. Artifact directories (`node_modules`, `vendor`, `.dart_tool`) are never cached — they're reconstructed every job.
