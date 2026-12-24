@@ -221,14 +221,18 @@ List the job in `ci-passed`'s `needs`, so the one required check covers it.
 
 ### pr-size
 
-Fails a pull request that changes more lines, added plus removed, than the limit, and lists the
-largest files. Lock files, snapshots and baselines do not count. Reads the changed files from the
-API, so it needs no checkout, only `pull-requests: read`.
+Fails a pull request that changes more than 600 lines of functional code, added plus removed, and
+lists the largest files. Reads the changed files from the API, so it needs no checkout, only
+`pull-requests: read`. These do not count:
+
+- tests: `tests/`, `test/`, `__tests__/`, `__mocks__/`, `fixtures/` and `e2e/` directories at any depth, and files named `*.test.*`, `*.spec.*`, `*.e2e.*` or `*_test.*`;
+- documentation: `docs/` at the root and every `*.md`;
+- lock files, snapshots, `phpstan-baseline.neon` and `eslint-suppressions.json`.
 
 | Input | Default | Description |
 |-------|---------|-------------|
-| `limit` | `400` | Most changed lines |
-| `exclude` | lock files, snapshots, `phpstan-baseline.neon`, `eslint-suppressions.json` | One glob per line; replaces the default list |
+| `limit` | `600` | Most changed lines |
+| `exclude` | the list above | One glob per line; replaces the default list |
 
 
 ### tag-release (reusable workflow)

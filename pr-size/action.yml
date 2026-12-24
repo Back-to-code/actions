@@ -1,14 +1,14 @@
 name: PR size
 description: >
   Fail a pull request that changes more lines, added plus removed, than the limit,
-  leaving out lock files, generated files and baselines. Lists the largest files
-  when it fails. Reads the changed files from the API, so it needs no checkout.
+  leaving out tests, documentation, lock files, generated files and baselines.
+  Lists the largest files when it fails. Reads the changed files from the API, so it needs no checkout.
   Run it as a step of a job inside `ci-passed`, with pull-requests: read.
 
 inputs:
   limit:
     description: Most changed lines, added plus removed, a pull request may have.
-    default: '400'
+    default: '600'
   exclude:
     description: >
       Paths that do not count, one glob per line (`*` within a directory, `**` across
@@ -24,6 +24,18 @@ inputs:
       **/*.snap
       **/phpstan-baseline.neon
       **/eslint-suppressions.json
+      **/tests/**
+      **/test/**
+      **/__tests__/**
+      **/__mocks__/**
+      **/fixtures/**
+      **/e2e/**
+      **/*.test.*
+      **/*.spec.*
+      **/*.e2e.*
+      **/*_test.*
+      docs/**
+      **/*.md
 
 runs:
   using: composite
