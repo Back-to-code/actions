@@ -9,6 +9,8 @@ ACTIONS_CACHE_DIR is a checkout of actions/cache at the SHA the setup actions pi
 """
 
 import concurrent.futures
+import functools
+import hashlib
 import json
 import os
 import re
@@ -20,7 +22,7 @@ import sys
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import yaml
@@ -223,10 +225,22 @@ GO_VM = [
 
 # ----- setup-dart and setup-flutter -----
 DART_SDK = uses("dart-lang/setup-dart", sdk="${{ inputs.sdk }}")
-FLUTTER_SDK = uses(
-    "subosito/flutter-action",
-    **{"flutter-version": "${{ inputs.flutter-version }}", "channel": "${{ inputs.channel }}", "cache": False},
-)
+FLUTTER_SDK = [
+    uses("subosito/flutter-action", "resolve-flutter-sdk", **{
+        "flutter-version": "${{ inputs.flutter-version }}", "channel": "${{ inputs.channel }}",
+        "cache-path": "${{ runner.tool_cache }}/flutter/:channel:-:version:-:arch:-:sha256:",
+        "cache": False, "dry-run": True,
+    }),
+    shell(
+        "install-checked-flutter-sdk", 'bash "$GITHUB_ACTION_PATH/../lib/flutter-sdk.sh"',
+        CHANNEL="${{ steps.sdk.outputs.CHANNEL }}", VERSION="${{ steps.sdk.outputs.VERSION }}",
+        ARCHITECTURE="${{ steps.sdk.outputs.ARCHITECTURE }}", SDK_DIR="${{ steps.sdk.outputs.CACHE-PATH }}",
+    ),
+    uses("subosito/flutter-action", **{
+        "flutter-version": "${{ steps.sdk.outputs.VERSION }}", "channel": "${{ steps.sdk.outputs.CHANNEL }}",
+        "cache-path": "${{ steps.sdk.outputs.CACHE-PATH }}", "cache": False,
+    }),
+]
 PUB_DIR = "${{ steps.pub-cache-dir.outputs.dir }}"
 PUB_VM = [
     shell("resolve-pub-cache-dir", 'echo "dir=${PUB_CACHE:-$HOME/.pub-cache}" >> "$GITHUB_OUTPUT"'),
@@ -265,8 +279,8 @@ EXPECTED = {
         [DART_SDK, *PUB_VM, DART_GET], [DART_SDK, *PUB_VM, DART_GET],
     ),
     "setup-flutter": (
-        [FLUTTER_SDK, FLUTTER_GET], [FLUTTER_SDK, FLUTTER_GET],
-        [FLUTTER_SDK, *PUB_VM, FLUTTER_GET], [FLUTTER_SDK, *PUB_VM, FLUTTER_GET],
+        [*FLUTTER_SDK, FLUTTER_GET], [*FLUTTER_SDK, FLUTTER_GET],
+        [*FLUTTER_SDK, *PUB_VM, FLUTTER_GET], [*FLUTTER_SDK, *PUB_VM, FLUTTER_GET],
     ),
 }
 SCENARIOS = (("self-hosted", False), ("github-hosted", False), ("self-hosted", True), ("github-hosted", True))
@@ -372,7 +386,7 @@ def call_action(action, project, root, failing):
                     half = Path(line.replace("~", str(home), 1).replace("*", "")) / "half"
                     half.parent.mkdir(parents=True, exist_ok=True)
                     half.write_text("x")
-        elif "/../lib/" in step.get("run", ""):
+        elif "/../lib/" in step.get("run", "") and label(step) != "install-checked-flutter-sdk":
             output = root / "output"
             output.write_text("")
             env = {
@@ -557,6 +571,100 @@ def check_emptied_paths(scratch):
         check(file.exists(), f"{file.relative_to(scratch)} was removed")
     run_emptying("setup-go", "~/globs/*", home)
     check(not list((home / "globs/other").iterdir()), "a glob leaves a matched folder full")
+
+
+def flutter_archive(path, text):
+    """An archive that installs: only its hash can tell it from the real one."""
+    program = path.parent / "flutter/bin/flutter"
+    program.parent.mkdir(parents=True, exist_ok=True)
+    program.write_text(text)
+    program.chmod(0o755)
+    subprocess.run(["tar", "cJf", str(path), "-C", str(path.parent), "flutter"], check=True)
+    shutil.rmtree(path.parent / "flutter")
+
+
+def check_flutter_sdk(scratch):
+    served = scratch / "flutter-served/flutter_infra_release/releases"
+    served.mkdir(parents=True)
+    archive = served / "sdk.tar.xz"
+    flutter_archive(archive, "real")
+    real = archive.read_bytes()
+    flutter_archive(archive, "swapped")
+    swapped = archive.read_bytes()
+    release = {"channel": "stable", "version": "1.2.3", "archive": archive.name, "sha256": hashlib.sha256(real).hexdigest()}
+    other = {**release, "channel": "beta", "archive": "beta.tar.xz"}
+    (served / "releases_linux.json").write_text(json.dumps({"releases": [other, release]}))
+    temp = scratch / "flutter-temp"
+    temp.mkdir()
+    tools = scratch / "flutter-tools"
+    sdk = tools / "stable-1.2.3-x64-hash"
+    program = sdk / "flutter/bin/flutter"
+    asked = []
+    race = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path.rsplit("/", 1)[1])
+            if race and self.path.endswith(".tar.xz"):
+                program.parent.mkdir(parents=True)
+                program.write_text("other job")
+                program.chmod(0o755)
+            super().do_GET()
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=scratch / "flutter-served"))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def install(**changes):
+        asked.clear()
+        env = {
+            "PATH": os.environ["PATH"], "RUNNER_OS": "Linux", "RUNNER_TEMP": str(temp), "SDK_DIR": str(sdk),
+            "CHANNEL": "stable", "VERSION": "1.2.3", "ARCHITECTURE": "x64",
+            "FLUTTER_STORAGE_BASE_URL": f"http://127.0.0.1:{server.server_port}", **changes,
+        }
+        result = subprocess.run(["bash", str(ROOT / "lib/flutter-sdk.sh")], env=env, capture_output=True, text=True)
+        return result.returncode, result.stdout + result.stderr
+
+    def left():
+        folders = tools.iterdir() if tools.exists() else ()
+        return sorted(path.name for path in [*temp.iterdir(), *folders])
+
+    try:
+        archive.write_bytes(swapped)
+        code, output = install()
+        check(code == 1 and "::error::" in output and "sha256" in output, f"a swapped archive: exit {code}, {output}")
+        check(not left(), f"a swapped archive leaves {left()}")
+
+        archive.write_bytes(real)
+        for case, changes in (("an unknown version", {"VERSION": "9.9.9"}), ("macOS", {"RUNNER_OS": "macOS"})):
+            code, output = install(**changes)
+            check(code != 0 and not left(), f"{case}: exit {code}, left {left()}, {output}")
+
+        code, output = install(CHANNEL="master", VERSION="any")
+        check(code == 0 and not asked, f"master: exit {code}, asked for {asked}, {output}")
+
+        code, output = install()
+        check(code == 0 and program.exists() and program.read_text() == "real", f"the real archive: exit {code}, {output}")
+        check(left() == [sdk.name], f"the real archive leaves {left()}")
+        code, output = install()
+        check(code == 0 and not asked, f"an SDK that is there: exit {code}, asked for {asked}, {output}")
+
+        shutil.rmtree(sdk, ignore_errors=True)
+        sdk.mkdir()
+        (sdk / "something").touch()
+        code, output = install()
+        check(code == 1 and "holds no Flutter SDK" in output, f"a folder without an SDK: exit {code}, {output}")
+
+        shutil.rmtree(sdk)
+        race.append(True)
+        code, output = install()
+        check(code == 0 and program.read_text() == "other job", f"another job was first: exit {code}, {output}")
+        inside = [path.name for path in sdk.iterdir()]
+        check(left() == [sdk.name] and inside == ["flutter"], f"another job was first: leaves {left()}, {inside}")
+    finally:
+        server.shutdown()
 
 
 # ---------- against a broken cache server ----------
@@ -801,6 +909,7 @@ def main():
         check_refused_paths(scratch)
         check_emptied_paths(scratch)
         check_two_projects(scratch)
+        check_flutter_sdk(scratch)
         if os.environ.get("ACTIONS_CACHE_DIR"):
             check_broken_cache(scratch)
         else:

@@ -22,10 +22,31 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+    - name: resolve-flutter-sdk
+      id: sdk
+      uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
       with:
         flutter-version: ${{ inputs.flutter-version }}
         channel: ${{ inputs.channel }}
+        # With the hash in its name, an SDK that was installed without the check is not used.
+        cache-path: '${{ runner.tool_cache }}/flutter/:channel:-:version:-:arch:-:sha256:'
+        cache: false
+        dry-run: true
+
+    - name: install-checked-flutter-sdk
+      shell: bash
+      env:
+        CHANNEL: ${{ steps.sdk.outputs.CHANNEL }}
+        VERSION: ${{ steps.sdk.outputs.VERSION }}
+        ARCHITECTURE: ${{ steps.sdk.outputs.ARCHITECTURE }}
+        SDK_DIR: ${{ steps.sdk.outputs.CACHE-PATH }}
+      run: bash "$GITHUB_ACTION_PATH/../lib/flutter-sdk.sh"
+
+    - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      with:
+        flutter-version: ${{ steps.sdk.outputs.VERSION }}
+        channel: ${{ steps.sdk.outputs.CHANNEL }}
+        cache-path: ${{ steps.sdk.outputs.CACHE-PATH }}
         cache: false
 
     - name: detect-vm-cache

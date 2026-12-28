@@ -139,6 +139,36 @@ jobs:
         with:
           working-directory: ${{ steps.fixtures.outputs.dir }}/pub
 
+      # Google's own release list, and an archive that would install. Its step has to fail.
+      - name: serve-swapped-flutter
+        if: matrix.leg == 'without'
+        run: |
+          releases="$RUNNER_TEMP/served/flutter_infra_release/releases"
+          mkdir -p "$releases/stable/linux" "$RUNNER_TEMP/swapped/flutter/bin"
+          curl -fsSL -o "$releases/releases_linux.json" https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json
+          printf '#!/bin/sh\n' > "$RUNNER_TEMP/swapped/flutter/bin/flutter"
+          chmod +x "$RUNNER_TEMP/swapped/flutter/bin/flutter"
+          tar cJf "$releases/stable/linux/flutter_linux_3.50.0-stable.tar.xz" -C "$RUNNER_TEMP/swapped" flutter
+          nohup python3 -m http.server 8391 --bind 127.0.0.1 --directory "$RUNNER_TEMP/served" > /dev/null 2>&1 &
+          curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:8391/
+      - name: install-swapped-flutter
+        if: matrix.leg == 'without'
+        id: swapped
+        continue-on-error: true
+        uses: ./actions-under-test/setup-flutter
+        env:
+          FLUTTER_STORAGE_BASE_URL: http://127.0.0.1:8391
+        with:
+          flutter-version: '3.50.0'
+          working-directory: ${{ steps.fixtures.outputs.dir }}/pub
+      - name: check-swapped-flutter
+        if: matrix.leg == 'without'
+        env:
+          OUTCOME: ${{ steps.swapped.outcome }}
+        run: |
+          [ "$OUTCOME" = failure ]
+          [ -z "$(ls "$RUNNER_TOOL_CACHE/flutter")" ]
+
       - uses: ./actions-under-test/setup-flutter
         with:
           # The default `stable` is not a version number, which the pinned flutter-action needs.
