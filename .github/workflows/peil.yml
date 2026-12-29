@@ -1,0 +1,199 @@
+name: peil
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: Path of the Peil project file.
+        type: string
+        default: peil.toml
+      runner:
+        description: Runner label for both jobs.
+        type: string
+        default: self-hosted
+      apply_branch:
+        description: Branch whose pushes are applied. Empty means the repository's default branch.
+        type: string
+        default: ''
+    secrets:
+      PEIL_API_TOKEN:
+        description: Peil API token. Needed for every apply, and for a plan when the project file changed.
+        required: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    # github.workflow is the caller's name here, so these groups carry their own prefix.
+    concurrency:
+      group: peil-plan-${{ github.repository }}-${{ github.event.pull_request.number }}-${{ inputs.config }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The pull request's merge commit and its base parent, so check-config compares the whole pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: check-config
+        id: config
+        env:
+          CONFIG: ${{ inputs.config }}
+        run: |
+          rc=0
+          git diff --quiet HEAD^1 HEAD -- "$CONFIG" || rc=$?
+          case "$rc" in
+            0) changed=false ;;
+            1) changed=true ;;
+            *) echo "::error::Cannot compare $CONFIG with the base branch (git exit $rc)."; exit 1 ;;
+          esac
+          echo "$CONFIG changed: $changed"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: install-peil
+        if: steps.config.outputs.changed == 'true'
+        run: |
+          dir="$RUNNER_TEMP/peil"
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 -o "$dir/install.sh" https://peil.sh/install.sh
+          PEIL_INSTALL_DIR="$dir/bin" sh "$dir/install.sh"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+
+      - name: plan-config
+        id: plan
+        if: steps.config.outputs.changed == 'true'
+        env:
+          CONFIG: ${{ inputs.config }}
+          PEIL_API_TOKEN: ${{ secrets.PEIL_API_TOKEN }}
+        run: |
+          [ -n "$PEIL_API_TOKEN" ] || { echo "::error::PEIL_API_TOKEN is empty. Pass it to this workflow by name."; exit 1; }
+          command -v jq > /dev/null || { echo "::error::jq is required on the runner."; exit 1; }
+          rc=0
+          peil plan --config "$CONFIG" > "$RUNNER_TEMP/peil-plan.raw" 2>&1 || rc=$?
+          # GitHub masks the token in logs, not in comments.
+          jq -Rsj 'split(env.PEIL_API_TOKEN) | join("[redacted]")' "$RUNNER_TEMP/peil-plan.raw" > "$RUNNER_TEMP/peil-plan.txt"
+          cat "$RUNNER_TEMP/peil-plan.txt"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: comment-plan
+        if: steps.config.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ github.api_url }}/repos/${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CONFIG: ${{ inputs.config }}
+          RC: ${{ steps.plan.outputs.rc }}
+        run: |
+          api() {
+            curl -fsS --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $GH_TOKEN" "$@"
+          }
+
+          # A re-run of an old plan must not replace the plan of a newer push.
+          current="$(api "$API/pulls/$PR" | jq -er .head.sha)"
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "This plan is for $HEAD_SHA and the pull request is now at $current, so the comment stays as it is."
+            exit 0
+          fi
+
+          plan="$RUNNER_TEMP/peil-plan.txt"
+          shown="$RUNNER_TEMP/peil-shown.txt"
+          marker="<!-- peil-plan: $CONFIG -->"
+          cut=""
+          cp "$plan" "$shown"
+          if [ "$(wc -c < "$plan")" -gt 60000 ]; then
+            cut="Plan cut at 60,000 bytes. The log of this job has all of it."
+            # jq turns a character that the cut split into U+FFFD.
+            head -c 60000 "$plan" | jq -Rsj 'rtrimstr("\ufffd")' > "$shown"
+          fi
+          {
+            echo "$marker"
+            echo "### peil plan: \`$CONFIG\`"
+            echo
+            echo "Commit $HEAD_SHA"
+            echo
+            if [ "$RC" != 0 ]; then
+              echo "**plan failed (exit $RC)**"
+              echo
+            fi
+            echo '```'
+            cat "$shown"
+            [ -z "$(tail -c 1 "$shown")" ] || echo
+            echo '```'
+            if [ -n "$cut" ]; then
+              echo
+              echo "$cut"
+            fi
+          } | jq -Rs '{body: .}' > "$RUNNER_TEMP/peil-body.json"
+
+          comments="$RUNNER_TEMP/peil-comments.json"
+          id=""
+          page=1
+          while :; do
+            api -o "$comments" "$API/issues/$PR/comments?per_page=100&page=$page"
+            id="$(jq -r --arg marker "$marker" \
+              '[.[] | select(.user.login == "github-actions[bot]" and (.body // "" | startswith($marker)))][0].id // empty' "$comments")"
+            count="$(jq -e length "$comments")"
+            if [ -n "$id" ] || [ "$count" -lt 100 ]; then break; fi
+            page=$((page + 1))
+          done
+          if [ -n "$id" ]; then
+            api -o /dev/null -X PATCH --data-binary "@$RUNNER_TEMP/peil-body.json" "$API/issues/comments/$id"
+          else
+            api -o /dev/null -X POST --data-binary "@$RUNNER_TEMP/peil-body.json" "$API/issues/$PR/comments"
+          fi
+
+      - name: fail-on-failed-plan
+        if: steps.plan.outputs.rc != '' && steps.plan.outputs.rc != '0'
+        env:
+          RC: ${{ steps.plan.outputs.rc }}
+        run: |
+          echo "::error::peil plan failed (exit $RC)."
+          exit 1
+
+  apply:
+    # The full ref, so a tag with the branch's name does not apply.
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', inputs.apply_branch || github.event.repository.default_branch)
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    concurrency:
+      group: peil-apply-${{ github.repository }}-${{ inputs.config }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      # Without ref, a re-run of an old push would apply that push's file over a newer one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: install-peil
+        run: |
+          dir="$RUNNER_TEMP/peil"
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 -o "$dir/install.sh" https://peil.sh/install.sh
+          PEIL_INSTALL_DIR="$dir/bin" sh "$dir/install.sh"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+
+      - name: apply-config
+        env:
+          CONFIG: ${{ inputs.config }}
+          PEIL_API_TOKEN: ${{ secrets.PEIL_API_TOKEN }}
+        run: |
+          [ -n "$PEIL_API_TOKEN" ] || { echo "::error::PEIL_API_TOKEN is empty. Pass it to this workflow by name."; exit 1; }
+          commit="$(git rev-parse HEAD)"
+          echo "Applying $CONFIG at commit $commit"
+          peil apply --config "$CONFIG" --yes
