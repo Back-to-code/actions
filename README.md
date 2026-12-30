@@ -300,6 +300,52 @@ See `.github/workflows/request-review.yml` here.
 | `label` | `Agent Review Requested` | Label to add |
 | `runs-on` | `self-hosted` | Runner label |
 
+### peil (reusable workflow)
+
+Shows the [Peil](https://peil.sh) plan as a comment on a pull request that changes `peil.toml`, and
+applies the file on a push to the apply branch. The file wins over edits in the dashboard.
+
+```yaml
+name: peil
+on:
+  pull_request:
+    paths:
+      - peil.toml
+      - .github/workflows/peil.yml
+  push:
+    branches: [main]
+    paths:
+      - peil.toml
+      - .github/workflows/peil.yml
+jobs:
+  peil:
+    uses: Back-to-code/actions/.github/workflows/peil.yml@<sha> # v3
+    permissions:
+      contents: read
+      pull-requests: write
+    with:
+      apply_branch: main
+    secrets:
+      PEIL_API_TOKEN: ${{ secrets.PEIL_API_TOKEN }}
+```
+
+Inputs, all optional, with their defaults in [the workflow file](.github/workflows/peil.yml):
+- `config`: path of the project file. List another path in both `paths` filters too.
+- `runner`: runner label for both jobs. The runner needs `git`, `curl` and `jq`.
+- `apply_branch`: the branch whose pushes are applied. Keep it equal to `branches` under `push`.
+
+`PEIL_API_TOKEN` is the only secret that reaches `peil`:
+- Pass it by name. GitHub documents [`secrets: inherit`](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows) only within one organization or enterprise.
+- `${VAR}` in the project file from any other secret is not supported.
+
+Good to know:
+- Do not make this a required check: GitHub leaves a workflow that `paths` skips pending. Only because it is not required may it use `paths`, against [Rule 4](#rule-4-use-path-filtering-to-skip-irrelevant-jobs).
+- Leave out the `concurrency` block of [Rule 2](#rule-2-set-concurrency-groups): both jobs have their own, and on a push that block can cancel a running apply.
+- An edit in the dashboard stays until the next apply, so until a listed file changes again.
+- Re-run a failed apply from the Actions tab. It applies the newest file on the branch.
+- GitHub skips the workflow when a diff has more than 3,000 files and the listed files are [not among the first 3,000](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). Push a change to the project file after such a release.
+- Pull requests from forks and Dependabot [get no Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets), so the plan fails there when they change the project file. With an unchanged file the job passes.
+
 ---
 
 ## Runners with a cache server
