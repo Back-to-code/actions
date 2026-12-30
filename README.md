@@ -136,6 +136,8 @@ Installs Flutter SDK, runs `flutter pub get` against the pub download cache: the
 
 `flutter pub get` runs every invocation.
 
+The action downloads the SDK archive itself and fails, before extracting it, unless its sha256 matches the one in Flutter's release list. That list comes from the same host, so this catches a damaged or swapped archive, not a host that serves both wrong. The `master` channel is cloned with git and not checked. Linux runners only.
+
 ### codeowner-gate
 
 Enforces code-owner approval on a PR, publishing a `Codeowner gate` commit
